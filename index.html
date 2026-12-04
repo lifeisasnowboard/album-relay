@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="相册回传">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0b0d12">
+<title>相册回传 · Telegram</title>
+<style>
+  :root{
+    --bg:#0b0d12; --card:#151922; --card2:#1c2130; --line:#262c3a;
+    --fg:#e8ecf4; --dim:#8b93a7; --accent:#2f81f7; --ok:#3fb950; --bad:#f85149;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{
+    margin:0;background:var(--bg);color:var(--fg);
+    font:15px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue",sans-serif;
+    padding:calc(env(safe-area-inset-top) + 14px) 16px calc(env(safe-area-inset-bottom) + 20px);
+  }
+  h1{font-size:20px;margin:0 0 4px;letter-spacing:.3px}
+  .sub{color:var(--dim);font-size:12.5px;margin-bottom:16px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+  .row{display:flex;gap:10px;align-items:center}
+  label{display:block;font-size:12.5px;color:var(--dim);margin:0 0 6px}
+  input[type=text],input[type=password]{
+    width:100%;background:var(--card2);border:1px solid var(--line);border-radius:10px;
+    color:var(--fg);padding:11px 12px;font-size:14px;font-family:ui-monospace,Menlo,monospace;
+  }
+  input:focus{outline:none;border-color:var(--accent)}
+  button{
+    width:100%;border:0;border-radius:12px;padding:14px;font-size:15.5px;font-weight:600;
+    background:var(--accent);color:#fff;margin-top:10px;transition:opacity .15s;
+  }
+  button:active{opacity:.75}
+  button:disabled{opacity:.4}
+  button.ghost{background:var(--card2);color:var(--fg);border:1px solid var(--line)}
+  .bar{height:6px;background:var(--card2);border-radius:99px;overflow:hidden;margin:12px 0 6px}
+  .bar > i{display:block;height:100%;width:0;background:var(--accent);transition:width .2s;border-radius:99px}
+  .stat{display:flex;justify-content:space-between;font-size:12.5px;color:var(--dim);font-variant-numeric:tabular-nums}
+  .stat b{color:var(--fg)}
+  #log{
+    max-height:34vh;overflow:auto;font:12px/1.55 ui-monospace,Menlo,monospace;
+    color:var(--dim);white-space:pre-wrap;word-break:break-all;
+  }
+  #log .ok{color:var(--ok)}
+  #log .bad{color:var(--bad)}
+  .hint{font-size:12px;color:var(--dim);margin-top:8px}
+  .pill{display:inline-block;font-size:11.5px;padding:2px 8px;border-radius:99px;background:var(--card2);color:var(--dim);border:1px solid var(--line)}
+  .hidden{display:none}
+  a{color:var(--accent)}
+</style>
+</head>
+<body>
+
+<h1>相册回传</h1>
+<div class="sub">选照片 → 直接发到你的 Telegram bot · 纯本地执行，不经过任何服务器</div>
+
+<div class="card" id="setup">
+  <label>Bot Token（BotFather 给的）</label>
+  <input type="password" id="tok" placeholder="9181820844:AAG..." autocomplete="off" spellcheck="false">
+  <div style="height:10px"></div>
+  <label>Chat ID</label>
+  <input type="text" id="chat" placeholder="8685607418" inputmode="numeric" autocomplete="off">
+  <button class="ghost" id="btnTest">测试连接</button>
+  <div class="hint">只存在这台设备的 localStorage，不会上传到任何地方。</div>
+</div>
+
+<div class="card">
+  <input type="file" id="picker" accept="image/*" multiple class="hidden">
+  <button id="btnPick">选择照片</button>
+  <div class="hint">iOS 会打开系统照片选择器，可以多次进入、分批选。不会压缩，原图发送。</div>
+</div>
+
+<div class="card" id="progressCard">
+  <div class="row" style="justify-content:space-between">
+    <span class="pill" id="statusPill">待机</span>
+    <span class="stat"><span id="counter">0 / 0</span></span>
+  </div>
+  <div class="bar"><i id="bar"></i></div>
+  <div class="stat">
+    <span><b id="okCount">0</b> 成功</span>
+    <span><b id="badCount">0</b> 失败</span>
+    <span><b id="mbCount">0 MB</b></span>
+  </div>
+</div>
+
+<div class="card">
+  <label style="margin-bottom:8px">日志</label>
+  <div id="log">就绪。</div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const LS_TOK = "album_relay_token";
+const LS_CHAT = "album_relay_chat";
+
+let files = [];
+let running = false;
+let ok = 0, bad = 0, done = 0, bytes = 0;
+
+function log(msg, cls) {
+  const el = $("log");
+  const t = new Date().toTimeString().slice(0, 8);
+  const div = document.createElement("div");
+  if (cls) div.className = cls;
+  div.textContent = `[${t}] ${msg}`;
+  el.appendChild(div);
+  el.scrollTop = el.scrollHeight;
+  while (el.childElementCount > 300) el.removeChild(el.firstChild);
+}
+
+function saveCfg() {
+  localStorage.setItem(LS_TOK, $("tok").value.trim());
+  localStorage.setItem(LS_CHAT, $("chat").value.trim());
+}
+
+function loadCfg() {
+  $("tok").value = localStorage.getItem(LS_TOK) || "";
+  $("chat").value = localStorage.getItem(LS_CHAT) || "";
+}
+
+function cfgReady() {
+  return $("tok").value.trim().includes(":") && $("chat").value.trim().length > 0;
+}
+
+function tg(method, form) {
+  const tok = localStorage.getItem(LS_TOK);
+  return fetch(`https://api.telegram.org/bot${tok}/${method}`, { method: "POST", body: form })
+    .then((r) => r.json())
+    .catch((e) => ({ ok: false, description: "网络错误: " + e.message }));
+}
+
+async function testConn() {
+  saveCfg();
+  if (!cfgReady()) return log("请先填 Token 和 Chat ID", "bad");
+  $("btnTest").disabled = true;
+  $("statusPill").textContent = "测试中";
+  try {
+    const fd = new FormData();
+    fd.append("chat_id", $("chat").value.trim());
+    fd.append("text", "✅ 网页版链路通了 — " + new Date().toLocaleString("zh-CN"));
+    const j = await tg("sendMessage", fd);
+    if (j.ok) {
+      log("测试消息已发出，去 TG 看看", "ok");
+      $("statusPill").textContent = "已连接";
+    } else {
+      log("失败: " + (j.description || "未知错误"), "bad");
+      $("statusPill").textContent = "未连接";
+    }
+  } finally {
+    $("btnTest").disabled = false;
+  }
+}
+
+async function sendOne(file, index, total) {
+  const fd = new FormData();
+  const mb = (file.size / 1048576).toFixed(1);
+  fd.append("chat_id", localStorage.getItem(LS_CHAT).trim());
+  fd.append("caption", `${file.name} · ${mb}MB · ${index + 1}/${total}`);
+  fd.append("disable_notification", "true");
+  fd.append("document", file, file.name || `img_${index}.jpg`);
+  const j = await tg("sendDocument", fd);
+  return j;
+}
+
+function updateUi(total) {
+  $("counter").textContent = `${done} / ${total}`;
+  $("okCount").textContent = ok;
+  $("badCount").textContent = bad;
+  $("mbCount").textContent = (bytes / 1048576).toFixed(1) + " MB";
+  $("bar").style.width = total ? Math.round((done / total) * 100) + "%" : "0%";
+}
+
+async function runQueue(list) {
+  if (running) return;
+  if (!cfgReady()) { log("先填 Token 和 Chat ID，并点一次测试连接", "bad"); return; }
+  running = true;
+  ok = bad = done = bytes = 0;
+  const total = list.length;
+  updateUi(total);
+  $("statusPill").textContent = "上传中";
+  $("btnPick").disabled = true;
+  log(`开始上传 ${total} 个文件`);
+
+  let cursor = 0;
+  const CONCURRENCY = 3;
+  const worker = async () => {
+    while (cursor < total) {
+      const i = cursor++;
+      const f = list[i];
+      try {
+        const j = await sendOne(f, i, total);
+        if (j.ok) {
+          ok++; bytes += f.size;
+          log(`✓ ${f.name || "image"} (${(f.size / 1048576).toFixed(1)}MB)`, "ok");
+        } else {
+          bad++;
+          log(`✗ ${f.name || "image"}: ${j.description || "失败"}`, "bad");
+        }
+      } catch (e) {
+        bad++;
+        log(`✗ ${f.name || "image"}: ${e.message}`, "bad");
+      }
+      done++;
+      updateUi(total);
+    }
+  };
+
+  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, total) }, worker));
+
+  running = false;
+  $("btnPick").disabled = false;
+  $("statusPill").textContent = bad ? "完成（有失败）" : "全部成功";
+  log(`结束：成功 ${ok}，失败 ${bad}`, bad ? "bad" : "ok");
+  files = [];
+}
+
+function onPick(ev) {
+  const picked = Array.from(ev.target.files || []);
+  if (!picked.length) return;
+  files = picked;
+  const totalMb = (picked.reduce((s, f) => s + f.size, 0) / 1048576).toFixed(1);
+  log(`选中 ${picked.length} 个文件，共 ${totalMb} MB`);
+  $("btnPick").textContent = `上传这 ${picked.length} 个`;
+  ev.target.value = "";
+}
+
+$("btnPick").addEventListener("click", () => {
+  if (files.length) runQueue(files);
+  else $("picker").click();
+});
+$("picker").addEventListener("change", onPick);
+$("btnTest").addEventListener("click", testConn);
+["tok", "chat"].forEach((id) => $(id).addEventListener("change", saveCfg));
+
+loadCfg();
+log("就绪。填好 Token / Chat ID 后点「测试连接」。");
+</script>
+</body>
+</html>
