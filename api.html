@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0A0C12">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>数据面板 · 自建</title>
+<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+<style>
+  :root{--bg:#0A0C12;--card:#14161C;--card2:#1A1D26;--line:#1F2229;--fg:#FFF;--dim:#8E8E93;--accent:#0A84FF;--ok:#30D158;--bad:#FF453A}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{margin:0;background:var(--bg);color:var(--fg);
+    font:15px/1.45 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;
+    padding:calc(env(safe-area-inset-top) + 20px) 20px calc(env(safe-area-inset-bottom) + 40px)}
+  h1{font-size:22px;font-weight:600;margin:0 0 3px}
+  .sub{color:var(--dim);font-size:13px;margin-bottom:18px}
+  input{width:100%;background:var(--card);border:1px solid var(--line);color:var(--fg);
+    padding:12px 14px;border-radius:12px;font-size:13.5px;margin-bottom:10px;
+    font-family:ui-monospace,"SF Mono",Menlo,monospace}
+  input:focus{outline:none;border-color:var(--accent)}
+  button{background:var(--accent);border:0;color:#fff;padding:12px 16px;border-radius:12px;font-size:14px;font-weight:600;width:100%}
+  .seg{display:flex;gap:6px;background:var(--card);border:1px solid var(--line);border-radius:13px;padding:4px;margin:14px 0 16px}
+  .seg-btn{flex:1;border:0;background:transparent;color:var(--dim);padding:10px;border-radius:10px;font-size:13.5px;font-weight:600}
+  .seg-btn.on{background:var(--accent);color:#fff}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:12px}
+  .chead{display:flex;align-items:flex-start;gap:10px}
+  .chead .t{flex:1;min-width:0}
+  .chead h3{margin:0 0 4px;font-size:14px;font-weight:600;word-break:break-all}
+  .meta{font-size:12px;color:var(--dim)}
+  .del{flex:0 0 auto;background:#2A1416;color:var(--bad);border:1px solid #3A1A1E;padding:8px 12px;border-radius:10px;font-size:12.5px;font-weight:600;width:auto}
+  .body{display:none;margin-top:12px}
+  .body.on{display:block}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(102px,1fr));gap:6px}
+  .grid img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:12px;background:#0F1218}
+  .vol{display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid var(--line);font-size:13px}
+  .vol button{width:auto;background:var(--card2);color:var(--fg);padding:7px 12px;font-size:12.5px;border:1px solid var(--line)}
+  .row{display:flex;justify-content:space-between;font-size:12px;color:var(--dim);margin-bottom:10px}
+  .muted{color:var(--dim);font-size:12px}
+  .err{color:var(--bad)}
+  .ok{color:var(--ok)}
+  .spinner{display:inline-block;width:11px;height:11px;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:sp .7s linear infinite;vertical-align:-1px}
+  @keyframes sp{to{transform:rotate(360deg)}}
+  #viewer{position:fixed;inset:0;background:rgba(0,0,0,.94);display:flex;z-index:99;align-items:center;justify-content:center;opacity:0;visibility:hidden;transition:opacity .2s}
+  #viewer.on{opacity:1;visibility:visible}
+  #viewer img{max-width:100%;max-height:86vh;object-fit:contain;border-radius:8px}
+  #viewer .bar{position:absolute;top:calc(env(safe-area-inset-top) + 12px);right:16px;display:flex;gap:8px}
+  #viewer a{color:#fff;background:rgba(255,255,255,.14);padding:9px 14px;border-radius:11px;text-decoration:none;font-size:13px;font-weight:500}
+</style>
+</head>
+<body>
+
+<h1>数据面板</h1>
+<div class="sub">自建后端 · Cloudflare Worker + R2</div>
+
+<input id="base" placeholder="https://drop.你的子域.workers.dev" autocomplete="off">
+<input id="token" type="password" placeholder="UPLOAD_TOKEN" autocomplete="off">
+<button id="btnLoad">连接</button>
+<div class="row" style="margin-top:10px">
+  <span id="status">填地址和 token</span>
+  <span id="counter" class="muted"></span>
+</div>
+
+<div class="seg">
+  <button class="seg-btn on" data-m="drop">相册</button>
+  <button class="seg-btn" data-m="selfie">自拍</button>
+  <button class="seg-btn" data-m="notif">通知</button>
+</div>
+
+<div id="list"></div>
+
+<div id="viewer">
+  <div class="bar">
+    <a id="dlLink" download>下载</a>
+    <a id="closeBtn" href="#">关闭</a>
+  </div>
+  <img id="viewerImg" alt="">
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const listEl = $("list"), statusEl = $("status"), counterEl = $("counter");
+
+let BASE = localStorage.getItem("api_base") || "";
+let TOKEN = localStorage.getItem("api_token") || "";
+$("base").value = BASE;
+$("token").value = TOKEN;
+
+let MODE = "drop";
+let GEN = 0;
+let total = 0;
+
+function say(m, c) { statusEl.textContent = m; statusEl.className = c || ""; }
+function q(url) { return BASE.replace(/\/$/, "") + url + (url.includes("?") ? "&" : "?") + "token=" + encodeURIComponent(TOKEN); }
+
+async function listAll(prefix) {
+  const r = await fetch(q("/list?prefix=" + encodeURIComponent(prefix)));
+  const j = await r.json();
+  if (!j.ok) throw new Error(j.error || "list failed");
+  return j.objects || [];
+}
+
+async function fetchFile(key) {
+  const r = await fetch(q("/file?key=" + encodeURIComponent(key)));
+  if (!r.ok) throw new Error("HTTP " + r.status);
+  return r.arrayBuffer();
+}
+
+async function deleteKeys(keys, label) {
+  if (!confirm("删除「" + label + "」的全部数据？")) return;
+  say("正在删除…");
+  const r = await fetch(q("/delete"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Token": TOKEN },
+    body: JSON.stringify({ keys }),
+  });
+  const j = await r.json();
+  if (j.ok) { say("已删除 " + j.deleted + " 项", "ok"); setTimeout(reload, 500); }
+  else say("删除失败：" + (j.error || ""), "err");
+}
+
+function deviceCards(objects, kind) {
+  const map = new Map();
+  for (const o of objects) {
+    const parts = o.key.split("/");
+    if (parts.length < 3) continue;
+    const dev = parts[1];
+    if (!map.has(dev)) map.set(dev, []);
+    map.get(dev).push(o);
+  }
+  return map;
+}
+
+function makeCard(title, meta, onExpand, onDelete) {
+  const card = document.createElement("div");
+  card.className = "card";
+  const head = document.createElement("div");
+  head.className = "chead";
+  const t = document.createElement("div");
+  t.className = "t";
+  const h3 = document.createElement("h3");
+  h3.textContent = title;
+  const m = document.createElement("div");
+  m.className = "meta";
+  m.textContent = meta;
+  t.appendChild(h3); t.appendChild(m);
+  const del = document.createElement("button");
+  del.className = "del";
+  del.textContent = "删除";
+  del.onclick = (e) => { e.stopPropagation(); onDelete(); };
+  head.appendChild(t); head.appendChild(del);
+  const body = document.createElement("div");
+  body.className = "body";
+  head.onclick = () => {
+    const open = body.classList.toggle("on");
+    if (open && !body.dataset.loaded) { body.dataset.loaded = "1"; onExpand(body); }
+  };
+  card.appendChild(head); card.appendChild(body);
+  return card;
+}
+
+async function load() {
+  const my = ++GEN;
+  BASE = $("base").value.trim().replace(/\/$/, "");
+  TOKEN = $("token").value.trim();
+  localStorage.setItem("api_base", BASE);
+  localStorage.setItem("api_token", TOKEN);
+  if (!BASE || !TOKEN) { say("先填地址和 token", "err"); return; }
+
+  listEl.innerHTML = "";
+  total = 0;
+  counterEl.textContent = "";
+  say("连接中…");
+
+  let objects;
+  try { objects = await listAll(MODE + "/"); }
+  catch (e) { say("连接失败：" + e.message, "err"); return; }
+
+  if (!objects.length) { say("这个分区还没有数据", "muted"); return; }
+
+  const groups = deviceCards(objects, MODE);
+  say("共 " + groups.size + " 台设备", "ok");
+
+  for (const [dev, items] of groups) {
+    if (my !== GEN) return;
+    items.sort((a, b) => b.key.localeCompare(a.key));
+    const mb = (items.reduce((s, x) => s + (x.size || 0), 0) / 1048576).toFixed(1);
+    const card = makeCard(dev, items.length + " 项 · " + mb + " MB", (body) => {
+      if (MODE === "drop") renderZips(items, my, body);
+      else renderPhotos(items, my, body);
+    }, () => deleteKeys(items.map((x) => x.key), dev));
+    listEl.appendChild(card);
+  }
+}
+
+function renderPhotos(items, my, body) {
+  const grid = document.createElement("div");
+  grid.className = "grid";
+  body.appendChild(grid);
+  (async () => {
+    for (const it of items) {
+      if (my !== GEN) return;
+      try {
+        const buf = await fetchFile(it.key);
+        const url = URL.createObjectURL(new Blob([buf]));
+        const img = document.createElement("img");
+        img.src = url; img.loading = "lazy";
+        img.onclick = () => view(url, it.key.split("/").pop());
+        grid.appendChild(img);
+        total++;
+        counterEl.textContent = total + " 张";
+      } catch (e) { /* skip */ }
+    }
+  })();
+}
+
+function renderZips(items, my, body) {
+  (async () => {
+    for (let i = 0; i < items.length; i++) {
+      if (my !== GEN) return;
+      const it = items[i];
+      const row = document.createElement("div");
+      row.className = "vol";
+      const label = document.createElement("span");
+      label.textContent = "第 " + (i + 1) + " 卷";
+      const btn = document.createElement("button");
+      btn.textContent = "载入";
+      row.appendChild(label); row.appendChild(btn);
+      body.appendChild(row);
+      const grid = document.createElement("div");
+      grid.className = "grid"; grid.style.marginTop = "8px";
+
+      btn.onclick = async () => {
+        btn.disabled = true;
+        btn.textContent = "…";
+        try {
+          const buf = await fetchFile(it.key);
+          const z = await JSZip.loadAsync(buf);
+          const names = Object.keys(z.files).filter((n) => !z.files[n].dir && /\.(jpe?g|png|webp)$/i.test(n)).sort();
+          for (const n of names) {
+            if (my !== GEN) return;
+            const blob = await z.files[n].async("blob");
+            const url = URL.createObjectURL(blob);
+            const img = document.createElement("img");
+            img.src = url; img.loading = "lazy";
+            img.onclick = () => view(url, n);
+            grid.appendChild(img);
+            total++;
+            counterEl.textContent = total + " 张";
+          }
+          label.textContent = "第 " + (i + 1) + " 卷 · " + names.length + " 张";
+          body.appendChild(grid);
+          btn.remove();
+        } catch (e) {
+          label.textContent = "解包失败：" + e.message;
+          btn.remove();
+        }
+      };
+    }
+  })();
+}
+
+function view(url, name) {
+  $("viewerImg").src = url;
+  $("dlLink").href = url;
+  $("dlLink").download = name;
+  $("viewer").classList.add("on");
+}
+
+function reload() { load(); }
+
+document.querySelectorAll(".seg-btn").forEach((b) => {
+  b.onclick = () => {
+    document.querySelectorAll(".seg-btn").forEach((x) => x.classList.remove("on"));
+    b.classList.add("on");
+    MODE = b.dataset.m;
+    reload();
+  };
+});
+
+$("btnLoad").onclick = () => load();
+$("closeBtn").onclick = (e) => { e.preventDefault(); $("viewer").classList.remove("on"); };
+$("viewer").onclick = (e) => { if (e.target.id === "viewer") $("viewer").classList.remove("on"); };
+
+if (BASE && TOKEN) load();
+</script>
+</body>
+</html>
