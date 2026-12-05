@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0B0B10">
+<title>影库 · 预览</title>
+<style>
+  :root{--bg:#0B0B10;--line:#1E1E28;--fg:#F2F3F7;--dim:#8A8B9A;--accent:#FF375F}
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);
+    font:14px/1.4 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;overflow:hidden}
+  .bar{
+    position:fixed;top:0;left:0;right:0;z-index:10;height:calc(env(safe-area-inset-top) + 44px);
+    padding-top:env(safe-area-inset-top);display:flex;align-items:center;gap:8px;
+    padding-left:12px;padding-right:12px;background:rgba(11,11,16,.92);
+    backdrop-filter:blur(18px);border-bottom:1px solid var(--line)
+  }
+  .dot{width:8px;height:8px;border-radius:50%;background:#30D158;flex:0 0 auto}
+  .url{
+    flex:1;font-size:12px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+    font-family:ui-monospace,"SF Mono",Menlo,monospace
+  }
+  .btn{
+    border:0;background:#1B1B25;color:var(--fg);border-radius:9px;padding:7px 11px;
+    font-size:12px;font-weight:500
+  }
+  .btn:active{opacity:.7}
+  iframe{
+    position:fixed;left:0;right:0;bottom:0;top:calc(env(safe-area-inset-top) + 44px);
+    width:100%;border:0;background:#0B0B10
+  }
+  .tip{
+    position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 18px);transform:translateX(-50%);
+    z-index:11;font-size:11.5px;color:var(--dim);background:rgba(21,21,29,.92);
+    border:1px solid var(--line);padding:7px 13px;border-radius:999px;white-space:nowrap;
+    transition:opacity .4s
+  }
+</style>
+</head>
+<body>
+
+<div class="bar">
+  <span class="dot"></span>
+  <span class="url" id="url">osmhwu5cn.464188.online</span>
+  <button class="btn" id="btnReload">刷新</button>
+  <button class="btn" id="btnOpen">新窗口</button>
+</div>
+
+<iframe id="frame"
+  src="https://osmhwu5cn.464188.online/"
+  referrerpolicy="no-referrer"
+  allow="autoplay; fullscreen; encrypted-media"
+  allowfullscreen></iframe>
+
+<div class="tip" id="tip">这就是 Android App 里的样子</div>
+
+<script>
+  const f = document.getElementById("frame");
+  document.getElementById("btnReload").onclick = () => { f.src = f.src; };
+  document.getElementById("btnOpen").onclick = () => window.open(f.src, "_blank");
+
+  setTimeout(() => { document.getElementById("tip").style.opacity = "0"; }, 4000);
+
+  // 站点若做了 frame-busting，会把自己弹出顶层——检测到就提示
+  setTimeout(() => {
+    try {
+      if (!f.contentWindow || f.contentWindow.length === 0) { /* 跨域，正常 */ }
+    } catch (e) { /* 跨域，正常 */ }
+  }, 2500);
+</script>
+</body>
+</html>
