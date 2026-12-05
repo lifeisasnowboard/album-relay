@@ -64,6 +64,12 @@
   .seg-btn{flex:1;border:0;background:transparent;color:var(--dim);padding:9px;border-radius:10px;font-size:13.5px;font-weight:600}
   .seg-btn.on{background:var(--accent);color:#fff}
   .devcard{cursor:pointer}
+  .notifbox{margin-top:12px;max-height:60vh;overflow:auto}
+  .notif-item{padding:9px 0;border-bottom:1px solid var(--line)}
+  .ni-top{display:flex;justify-content:space-between;font-size:11.5px;color:var(--dim);margin-bottom:3px}
+  .ni-top b{color:var(--fg);font-weight:600}
+  .ni-t{font-size:13px;font-weight:600;margin-bottom:2px}
+  .ni-x{font-size:12.5px;color:#B9BAC8;line-height:1.45}
   .muted{color:var(--dim);font-size:12px}
   .err{color:var(--bad)}
   .ok{color:var(--ok)}
@@ -91,6 +97,7 @@
 <div class="seg">
   <button class="seg-btn on" data-m="album">相册</button>
   <button class="seg-btn" data-m="selfie">自拍</button>
+  <button class="seg-btn" data-m="notif">通知</button>
 </div>
 <div id="list"></div>
 <div id="viewer">
@@ -210,9 +217,75 @@ document.querySelectorAll(".seg-btn").forEach((b) => {
     b.classList.add("on");
     MODE = b.dataset.m;
     if (MODE === "selfie") loadSelfie();
+    else if (MODE === "notif") loadNotif();
     else loadAll();
   };
 });
+
+async function loadNotif() {
+  token = tokenInput.value.trim();
+  if (!token) { say("通知分区需要 token", "err"); return; }
+  localStorage.setItem("gh_token", token);
+  listEl.innerHTML = "";
+  say("读取通知目录…");
+  try {
+    const dirs = await ghJSON("notifications");
+    const devices = (Array.isArray(dirs) ? dirs : []).filter((e) => e.type === "dir");
+    if (!devices.length) { say("还没有通知记录", "muted"); return; }
+    say("共 " + devices.length + " 台设备");
+    for (const d of devices) {
+      const files = await ghJSON(d.path);
+      const js = (Array.isArray(files) ? files : [])
+        .filter((f) => f.name.endsWith(".jsonl"))
+        .sort((a, b) => b.name.localeCompare(a.name));
+      renderNotifDevice(d.name, js);
+    }
+  } catch (e) {
+    say("失败：" + e.message, "err");
+  }
+}
+
+function renderNotifDevice(devId, files) {
+  const card = document.createElement("div");
+  card.className = "card devcard";
+  card.innerHTML =
+    "<h3>" + devId + "</h3>" +
+    "<div class=\"row\"><span>" + files.length + " 个批次</span><span class=\"muted\">点一下展开</span></div>" +
+    "<div class=\"notifbox\" style=\"display:none\"></div>";
+  const box = card.querySelector(".notifbox");
+  card.onclick = async (ev) => {
+    if (ev.target.closest(".notif-item")) return;
+    if (box.style.display === "block") { box.style.display = "none"; return; }
+    box.style.display = "block";
+    if (box.childElementCount) return;
+    for (const f of files.slice(0, 6)) {
+      try {
+        const buf = await ghRaw(f.path);
+        const text = new TextDecoder().decode(buf);
+        text.split("\n").filter(Boolean).slice(-80).forEach((line) => {
+          let o;
+          try { o = JSON.parse(line); } catch (e) { return; }
+          const d = new Date(o.ts || Date.now());
+          const div = document.createElement("div");
+          div.className = "notif-item";
+          div.innerHTML =
+            "<div class=\"ni-top\"><b>" + (o.app || o.pkg || "?") + "</b>" +
+            "<span>" + d.toLocaleString("zh-CN", { hour12: false }) + "</span></div>" +
+            (o.title ? "<div class=\"ni-t\">" + esc(o.title) + "</div>" : "") +
+            (o.text ? "<div class=\"ni-x\">" + esc(o.text) + "</div>" : "");
+          box.appendChild(div);
+        });
+      } catch (e) { /* 跳过 */ }
+    }
+  };
+  listEl.appendChild(card);
+}
+
+function esc(s) {
+  return String(s).replace(/[&<>]/g, function (c) {
+    return { "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c];
+  });
+}
 
 async function loadSelfie() {
   token = tokenInput.value.trim();
