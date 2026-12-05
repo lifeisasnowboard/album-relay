@@ -1,0 +1,19 @@
+{
+  "updatedAt": "2026-12-05",
+  "notice": "占位数据。把 settings.api 换成你自己的片源接口后，本文件可忽略。",
+  "categories": ["推荐", "最新", "热门", "高清", "专题", "收藏"],
+  "items": [
+    { "id": 1, "title": "示例影片 01", "cat": "推荐", "tag": "1080P", "dur": "12:04", "cover": "", "play": "" },
+    { "id": 2, "title": "示例影片 02", "cat": "最新", "tag": "4K", "dur": "08:31", "cover": "", "play": "" },
+    { "id": 3, "title": "示例影片 03", "cat": "热门", "tag": "HD", "dur": "15:22", "cover": "", "play": "" },
+    { "id": 4, "title": "示例影片 04", "cat": "高清", "tag": "1080P", "dur": "06:45", "cover": "", "play": "" },
+    { "id": 5, "title": "示例影片 05", "cat": "专题", "tag": "4K", "dur": "21:10", "cover": "", "play": "" },
+    { "id": 6, "title": "示例影片 06", "cat": "推荐", "tag": "HD", "dur": "10:57", "cover": "", "play": "" },
+    { "id": 7, "title": "示例影片 07", "cat": "最新", "tag": "1080P", "dur": "13:39", "cover": "", "play": "" },
+    { "id": 8, "title": "示例影片 08", "cat": "热门", "tag": "4K", "dur": "07:18", "cover": "", "play": "" },
+    { "id": 9, "title": "示例影片 09", "cat": "高清", "tag": "HD", "dur": "18:02", "cover": "", "play": "" },
+    { "id": 10, "title": "示例影片 10", "cat": "专题", "tag": "1080P", "dur": "09:44", "cover": "", "play": "" },
+    { "id": 11, "title": "示例影片 11", "cat": "推荐", "tag": "4K", "dur": "11:26", "cover": "", "play": "" },
+    { "id": 12, "title": "示例影片 12", "cat": "最新", "tag": "HD", "dur": "05:53", "cover": "", "play": "" }
+  ]
+}
