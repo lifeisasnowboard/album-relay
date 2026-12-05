@@ -127,7 +127,12 @@
       <div style="font-size:12px;color:#8A8B9A;margin-bottom:6px">接口地址</div>
       <input id="apiInput" placeholder="https://你的采集站/api.php/provide/vod/" style="width:100%;padding:13px;border-radius:12px;background:#1B1B25;border:1px solid #22222E;color:#F2F3F7;font-size:14px">
     </div>
-    <button class="btn" id="btnSaveSet">保存并加载</button>
+    <div style="margin:14px 0 10px;height:1px;background:#22222E"></div>
+    <div style="font-size:12px;color:#8A8B9A;margin-bottom:6px">或者直接打开一个站点（原站实时内容）</div>
+    <input id="siteInput" placeholder="https://example.com/" style="width:100%;padding:13px;border-radius:12px;background:#1B1B25;border:1px solid #22222E;color:#F2F3F7;font-size:14px;margin-bottom:10px">
+    <button class="btn ghost" id="btnOpenSite">以站点模式打开</button>
+
+    <button class="btn" id="btnSaveSet" style="margin-top:10px">保存并加载</button>
     <button class="btn ghost" id="btnCloseSet">取消</button>
   </div>
 </div>
@@ -311,6 +316,15 @@ $("btnSaveSet").onclick = async () => {
 };
 
 $("btnCloseSet").onclick = () => $("setPanel").classList.remove("on");
+
+$("btnOpenSite").onclick = () => {
+  const u = $("siteInput").value.trim();
+  if (!u) { alert("先填网址"); return; }
+  localStorage.setItem("site", u);
+  location.href = u;
+};
+
+$("siteInput").value = localStorage.getItem("site") || "";
 
 async function loadSource(api, kind) {
   $("count").textContent = "加载中…";
