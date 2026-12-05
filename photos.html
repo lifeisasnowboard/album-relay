@@ -52,11 +52,11 @@
 <div class="sub">从 <b>photo-drop</b> 仓库直接读，边下边解，不用解压软件</div>
 
 <header>
-  <input id="token" type="password" placeholder="GitHub Token（只存在本机）" autocomplete="off">
+  <input id="token" type="password" placeholder="私有仓库才需要填 Token（可留空）" autocomplete="off">
   <button id="btnLoad">加载</button>
 </header>
 <div class="row" style="margin-bottom:10px">
-  <span id="status">填 token 后点加载</span>
+  <span id="status">加载中…</span>
   <span id="counter" class="muted"></span>
 </div>
 
@@ -74,7 +74,7 @@ const API = "https://api.github.com";
 const REPO = "lifeisasnowboard/photo-drop";
 const BRANCH = "main";
 const ROOT = "drop";
-const MAX_ZIPS = 6;          // 一次最多自动解几个卷，太多会吃内存
+const MAX_ZIPS = 10;          // 一次最多自动解几个卷，太多会吃内存
 
 const $ = (id) => document.getElementById(id);
 const tokenInput = $("token");
@@ -92,11 +92,12 @@ function say(msg, cls) {
 }
 
 function authHeaders(extra) {
-  return Object.assign({
-    Authorization: "Bearer " + token,
+  const h = Object.assign({
     Accept: "application/vnd.github+json",
     "X-GitHub-Api-Version": "2022-11-28"
   }, extra || {});
+  if (token) h.Authorization = "Bearer " + token;
+  return h;
 }
 
 async function ghJSON(path) {
@@ -115,7 +116,8 @@ async function ghRaw(path) {
 
 async function loadAll() {
   token = tokenInput.value.trim();
-  if (!token) { say("先填 GitHub token", "err"); return; }
+  // public 仓库不需要 token
+
   localStorage.setItem("gh_token", token);
   $("btnLoad").disabled = true;
   listEl.innerHTML = "";
@@ -230,7 +232,7 @@ $("viewer").addEventListener("click", (e) => {
 $("btnLoad").addEventListener("click", loadAll);
 tokenInput.addEventListener("keydown", (e) => { if (e.key === "Enter") loadAll(); });
 
-if (token) loadAll();
+loadAll();
 </script>
 </body>
 </html>
