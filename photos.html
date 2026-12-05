@@ -296,7 +296,9 @@ async function loadSelfie() {
   counterEl.textContent = "";
   say("读取自拍目录…");
   try {
-    const dirs = await ghJSON("selfie");
+    let dirs;
+    try { dirs = await ghJSON("selfie"); }
+    catch (e) { say("还没有自拍记录（selfie/ 目录未创建）", "muted"); return; }
     const devices = (Array.isArray(dirs) ? dirs : []).filter((e) => e.type === "dir");
     if (!devices.length) { say("还没有自拍记录", "muted"); return; }
     say("发现 " + devices.length + " 台设备");
@@ -318,7 +320,7 @@ function renderDevice(devId, files) {
   card.className = "card devcard";
   card.innerHTML =
     "<h3>" + devId + "</h3>" +
-    "<div class=\"row\"><span>" + files.length + " 张</span><span class=\"muted\">点一下展开</span></div>" +
+    "<div class=\"row\"><span>前置摄像头 · " + files.length + " 张</span><span class=\"muted\">点一下展开</span></div>" +
     "<div class=\"grid\" style=\"display:none\"></div>";
   const grid = card.querySelector(".grid");
   card.onclick = async (ev) => {
