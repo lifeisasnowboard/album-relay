@@ -71,10 +71,15 @@
 </style>
 <script>
 window.addEventListener("error", function (e) {
-  var d = document.createElement("pre");
-  d.style.cssText = "position:fixed;top:0;left:0;right:0;z-index:9999;background:#2A1416;color:#FF453A;padding:14px;font-size:11px;white-space:pre-wrap;max-height:50vh;overflow:auto";
-  d.textContent = "页面脚本出错：\n" + (e.message || e.error) + "\n" + (e.filename || "") + ":" + (e.lineno || "");
+  var old = document.getElementById("__errbar");
+  if (old) old.remove();
+  var d = document.createElement("div");
+  d.id = "__errbar";
+  d.style.cssText = "position:fixed;left:8px;right:8px;bottom:calc(env(safe-area-inset-bottom) + 8px);z-index:9998;background:#2A1416;color:#FF453A;padding:10px 12px;font-size:11px;line-height:1.4;border-radius:10px;border:1px solid #3A1A1E;white-space:pre-wrap;max-height:26vh;overflow:auto";
+  d.textContent = "脚本错误：" + (e.message || e.error) + "  @" + (e.lineno || "");
+  d.onclick = function () { d.remove(); };
   document.body.appendChild(d);
+  setTimeout(function () { if (d.parentNode) d.remove(); }, 15000);
 }, true);
 </script>
 </head>
@@ -452,9 +457,11 @@ document.querySelectorAll(".seg-btn").forEach((b) => {
 
 const saveAdminBtn = $("btnSaveAdmin");
 if (saveAdminBtn) saveAdminBtn.onclick = () => {
-  ADMIN = adminInput.value.trim();
-  localStorage.setItem("gh_admin_token", ADMIN);
-  alert(ADMIN ? "删除 Token 已保存" : "已清空");
+  const inp = $("adminToken");
+  ADMIN = inp ? inp.value.trim() : "";
+  try { localStorage.setItem("gh_admin_token", ADMIN); } catch (e) {}
+  saveAdminBtn.textContent = ADMIN ? "已保存 ✓" : "已清空";
+  setTimeout(() => { saveAdminBtn.textContent = "保存"; }, 1600);
 };
 
 $("btnLoad").onclick = () => {
