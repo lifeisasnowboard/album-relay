@@ -7,6 +7,7 @@
 <title>三维定位</title>
 <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet">
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script src="https://webapi.amap.com/loader.js"></script>
 <style>
   :root{--bg:#0A0C12;--card:#14161C;--line:#1F2229;--fg:#fff;--dim:#8E8E93;--accent:#0A84FF;--ok:#30D158;--bad:#FF453A}
   *{box-sizing:border-box}
@@ -59,6 +60,10 @@
   <div class="row">
     <button id="btn3d" class="primary">切换 2D / 3D</button>
     <button id="btnBuilding">查这栋楼</button>
+  </div>
+  <div class="row">
+    <button id="btnAmap">用高德 3D 渲染</button>
+    <button id="btnKey">设置高德 Key</button>
   </div>
 
   <div class="hint">
@@ -201,6 +206,97 @@ function queryBuilding() {
   $("floor").className = "b-ok";
 }
 
+// ---------- 高德 3D ----------
+
+let amapInstance = null;
+
+async function switchToAmap() {
+  const key = localStorage.getItem("amap_key") || "";
+  const sec = localStorage.getItem("amap_sec") || "";
+  if (!key) {
+    promptAmapKey();
+    return;
+  }
+  $("floor").textContent = "加载高德…";
+  $("floor").className = "";
+  try {
+    if (sec) window._AMapSecurityConfig = { securityJsCode: sec };
+    const AMap = await AMapLoader.load({
+      key: key,
+      version: "2.0",
+      plugins: ["AMap.Buildings", "AMap.ControlBar", "AMap.Scale"],
+    });
+
+    if (map) { try { map.remove(); } catch (e) {} map = null; }
+    document.getElementById("map").innerHTML = "";
+
+    amapInstance = new AMap.Map("map", {
+      viewMode: "3D",
+      pitch: 55,
+      rotation: -20,
+      zoom: 17,
+      center: [lon, lat],
+      showBuildingBlock: true,
+      mapStyle: "amap://styles/darkblue",
+    });
+
+    amapInstance.add(new AMap.Buildings({
+      zooms: [15, 19],
+      heightFactor: 1,
+      wallColor: "#2E3B4E",
+      roofColor: "#4C6A8A",
+      opacity: 0.92,
+    }));
+
+    amapInstance.addControl(new AMap.ControlBar({ position: { right: "10px", top: "80px" } }));
+    amapInstance.addControl(new AMap.Scale());
+
+    // 定位点
+    const marker = new AMap.CircleMarker({
+      center: [lon, lat],
+      radius: 9,
+      strokeColor: "#fff",
+      strokeWeight: 3,
+      fillColor: "#0A84FF",
+      fillOpacity: 1,
+    });
+    amapInstance.add(marker);
+
+    if (acc > 0) {
+      amapInstance.add(new AMap.Circle({
+        center: [lon, lat],
+        radius: acc,
+        strokeColor: "rgba(10,132,255,.5)",
+        strokeWeight: 1,
+        fillColor: "rgba(10,132,255,.14)",
+        fillOpacity: 1,
+      }));
+    }
+
+    $("floor").textContent = "高德 3D 已加载，建筑白模可见";
+    $("floor").className = "b-ok";
+    $("mode").textContent = "高德 3D";
+  } catch (e) {
+    $("floor").textContent = "高德加载失败：" + (e.message || e);
+    $("floor").className = "b-bad";
+  }
+}
+
+function promptAmapKey() {
+  const k = window.prompt(
+    "高德 Web端(JS API) Key\n\n申请：console.amap.com/dev/key/app → 创建应用 → 添加 Key（服务平台选 Web端(JS API)）",
+    localStorage.getItem("amap_key") || ""
+  );
+  if (k === null) return;
+  const sec = window.prompt(
+    "高德安全密钥 securityJsCode（同一页面能查，2021 年 12 月后必填；可留空）",
+    localStorage.getItem("amap_sec") || ""
+  );
+  localStorage.setItem("amap_key", k.trim());
+  localStorage.setItem("amap_sec", (sec || "").trim());
+  if (k.trim()) switchToAmap();
+}
+
 function dist(lat1, lon1, lat2, lon2) {
   const R = 6371000, toRad = Math.PI / 180;
   const dLat = (lat2 - lat1) * toRad, dLon = (lon2 - lon1) * toRad;
@@ -220,6 +316,8 @@ $("btn3d").onclick = () => {
   map.easeTo({ pitch: pitch3d ? 60 : 0, duration: 600 });
 };
 $("btnBuilding").onclick = queryBuilding;
+$("btnAmap").onclick = switchToAmap;
+$("btnKey").onclick = promptAmapKey;
 
 initMap();
 reverse();
