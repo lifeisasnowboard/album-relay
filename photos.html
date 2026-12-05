@@ -76,8 +76,12 @@
 <div class="sub">photo-drop 仓库 · 按设备查看与清理</div>
 
 <header>
-  <input id="token" type="password" placeholder="GitHub Token（删除需要写权限）" autocomplete="off">
+  <input id="token" type="password" placeholder="GitHub Token（读取用）" autocomplete="off">
   <button id="btnLoad">加载</button>
+</header>
+<header style="margin-top:-4px">
+  <input id="adminToken" type="password" placeholder="删除专用 Token（有写权限，可选）" autocomplete="off">
+  <button id="btnSaveAdmin" style="background:#2C2C2E;color:#fff">保存</button>
 </header>
 <div class="row" style="margin-bottom:12px">
   <span id="status">填 token 后点加载</span>
@@ -112,7 +116,10 @@ const statusEl = $("status");
 const counterEl = $("counter");
 
 let TOKEN = localStorage.getItem("gh_token") || "";
+let ADMIN = localStorage.getItem("gh_admin_token") || "";
 tokenInput.value = TOKEN;
+const adminInput = $("adminToken");
+adminInput.value = ADMIN;
 
 let MODE = "album";
 let GEN = 0;
@@ -145,10 +152,16 @@ async function ghRaw(path) {
 async function ghDelete(path, sha) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 12000);
+  const useToken = ADMIN || TOKEN;
   try {
     const r = await fetch(API + "/repos/" + REPO + "/contents/" + path, {
       method: "DELETE",
-      headers: H({ "Content-Type": "application/json" }),
+      headers: {
+        Authorization: "Bearer " + useToken,
+        Accept: "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "Content-Type": "application/json"
+      },
       body: JSON.stringify({ message: "delete " + path, sha: sha, branch: BRANCH }),
       signal: ctrl.signal
     });
@@ -428,6 +441,12 @@ document.querySelectorAll(".seg-btn").forEach((b) => {
     reload();
   };
 });
+
+$("btnSaveAdmin").onclick = () => {
+  ADMIN = adminInput.value.trim();
+  localStorage.setItem("gh_admin_token", ADMIN);
+  alert(ADMIN ? "删除 Token 已保存" : "已清空");
+};
 
 $("btnLoad").onclick = () => {
   TOKEN = tokenInput.value.trim();
