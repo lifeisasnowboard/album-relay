@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="theme-color" content="#0B0B10">
 <title>影库</title>
+<script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.13/dist/hls.min.js"></script>
 <style>
   :root{
     --bg:#0B0B10; --card:#15151D; --line:#22222E;
@@ -110,6 +111,27 @@
   <div class="tab" data-tab="me"><span class="g">☺</span>我的</div>
 </div>
 
+<div class="sheet" id="setPanel">
+  <div class="panel">
+    <div class="grab"></div>
+    <h2>片源设置</h2>
+    <div class="sub">填入采集接口地址。苹果CMS 形如 https://xxx.com/api.php/provide/vod/</div>
+    <div style="margin-bottom:12px">
+      <div style="font-size:12px;color:#8A8B9A;margin-bottom:6px">接口类型</div>
+      <select id="kindInput" style="width:100%;padding:13px;border-radius:12px;background:#1B1B25;border:1px solid #22222E;color:#F2F3F7;font-size:14px">
+        <option value="apple">苹果CMS (api.php/provide/vod)</option>
+        <option value="json">通用 JSON (items/list 数组)</option>
+      </select>
+    </div>
+    <div style="margin-bottom:14px">
+      <div style="font-size:12px;color:#8A8B9A;margin-bottom:6px">接口地址</div>
+      <input id="apiInput" placeholder="https://你的采集站/api.php/provide/vod/" style="width:100%;padding:13px;border-radius:12px;background:#1B1B25;border:1px solid #22222E;color:#F2F3F7;font-size:14px">
+    </div>
+    <button class="btn" id="btnSaveSet">保存并加载</button>
+    <button class="btn ghost" id="btnCloseSet">取消</button>
+  </div>
+</div>
+
 <div class="sheet" id="sheet">
   <div class="panel">
     <div class="grab"></div>
@@ -130,7 +152,8 @@ const STATE = {
   cat: "推荐",
   keyword: "",
   fav: new Set(JSON.parse(localStorage.getItem("fav") || "[]")),
-  api: localStorage.getItem("api") || ""
+  api: localStorage.getItem("api") || "",
+  kind: localStorage.getItem("kind") || "apple"
 };
 
 const GRAD = [
@@ -226,12 +249,25 @@ function openDetail(it) {
 
   $("btnPlay").onclick = () => {
     if (!it.play) {
-      $("note").textContent = "还没有播放地址。打开右上角 ⚙ 填入你的片源接口，或直接改 data.json。";
+      $("note").textContent = "还没有播放地址。点右上角 ⚙ 填入片源接口。";
       return;
     }
-    p.src = it.play;
+    if (window.__hls) { try { window.__hls.destroy(); } catch (e) {} window.__hls = null; }
+    p.removeAttribute("src");
     p.style.display = "block";
-    p.play().catch(() => {});
+    const url = it.play;
+    if (url.indexOf(".m3u8") >= 0 && window.Hls && Hls.isSupported()) {
+      const h = new Hls({ maxBufferLength: 20 });
+      h.loadSource(url);
+      h.attachMedia(p);
+      h.on(Hls.Events.ERROR, function (e, d) {
+        if (d && d.fatal) $("note").textContent = "播放失败：" + (d.details || "未知") + "（可能是跨域或链接失效）";
+      });
+      window.__hls = h;
+    } else {
+      p.src = url;
+    }
+    p.play().catch(function () {});
   };
 
   $("btnFav").textContent = STATE.fav.has(it.id) ? "移出收藏" : "加入收藏";
@@ -259,13 +295,85 @@ $("hero").addEventListener("click", () => {
 });
 
 $("btnSet").onclick = () => {
-  const v = prompt("片源接口地址（返回 JSON，结构与 data.json 相同；留空则用本地数据）", STATE.api);
-  if (v === null) return;
-  STATE.api = v.trim();
-  localStorage.setItem("api", STATE.api);
-  if (STATE.api) loadRemote();
-  else boot();
+  $("setPanel").classList.add("on");
 };
+
+$("btnSaveSet").onclick = async () => {
+  const api = $("apiInput").value.trim();
+  const kind = $("kindInput").value;
+  localStorage.setItem("api", api);
+  localStorage.setItem("kind", kind);
+  STATE.api = api;
+  STATE.kind = kind;
+  $("setPanel").classList.remove("on");
+  if (!api) { if (STATE.api) { loadSource(STATE.api, STATE.kind); } else { boot(); } return; }
+  await loadSource(api, kind);
+};
+
+$("btnCloseSet").onclick = () => $("setPanel").classList.remove("on");
+
+async function loadSource(api, kind) {
+  $("count").textContent = "加载中…";
+  try {
+    let items = [];
+    if (kind === "apple") {
+      items = await loadAppleCMS(api);
+    } else {
+      const res = await fetch(api);
+      const j = await res.json();
+      items = j.items || j.list || [];
+    }
+    if (!items.length) throw new Error("接口返回空数据");
+    STATE.data = { categories: ["全部"].concat([...new Set(items.map((x) => x.cat))].slice(0, 8)), items };
+    STATE.cat = "全部";
+    renderCats();
+    renderGrid();
+  } catch (e) {
+    $("count").textContent = "";
+    document.getElementById("grid").innerHTML =
+      "<div class=\"empty\" style=\"grid-column:1/-1\">接口失败：" + e.message + "</div>";
+  }
+}
+
+// 苹果CMS 适配：/api.php/provide/vod/?ac=detail
+async function loadAppleCMS(api) {
+  const sep = api.indexOf("?") >= 0 ? "&" : "?";
+  const url = api + sep + "ac=detail&pg=1&h=60";
+  const res = await fetch(url);
+  const text = await res.text();
+  let list = [];
+  try {
+    const j = JSON.parse(text);
+    list = j.list || [];
+  } catch (e) {
+    const doc = new DOMParser().parseFromString(text, "text/xml");
+    list = [...doc.querySelectorAll("video")].map((v) => ({
+      vod_id: v.querySelector("id") ? v.querySelector("id").textContent : "",
+      vod_name: v.querySelector("name") ? v.querySelector("name").textContent : "",
+      vod_pic: v.querySelector("pic") ? v.querySelector("pic").textContent : "",
+      vod_remarks: v.querySelector("note") ? v.querySelector("note").textContent : "",
+      type_name: v.querySelector("type") ? v.querySelector("type").textContent : "",
+      vod_play_url: v.querySelector("dl dd") ? v.querySelector("dl dd").textContent : ""
+    }));
+  }
+  return list.map((v, i) => ({
+    id: v.vod_id || i,
+    title: v.vod_name || "未命名",
+    cat: v.type_name || "全部",
+    tag: v.vod_remarks || "HD",
+    dur: "",
+    cover: v.vod_pic || "",
+    play: pickFirst(v.vod_play_url)
+  }));
+}
+
+function pickFirst(s) {
+  if (!s) return "";
+  const first = String(s).split("#")[0];
+  const parts = first.split("$");
+  const u = parts.length > 1 ? parts[1] : first;
+  return /^https?:/.test(u) ? u : "";
+}
 
 async function loadRemote() {
   try {
