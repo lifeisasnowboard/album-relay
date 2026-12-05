@@ -69,6 +69,14 @@
   #viewer .bar{position:absolute;top:calc(env(safe-area-inset-top) + 12px);right:16px;display:flex;gap:8px}
   #viewer a{color:#fff;background:rgba(255,255,255,.14);padding:9px 14px;border-radius:11px;text-decoration:none;font-size:13px;font-weight:500}
 </style>
+<script>
+window.addEventListener("error", function (e) {
+  var d = document.createElement("pre");
+  d.style.cssText = "position:fixed;top:0;left:0;right:0;z-index:9999;background:#2A1416;color:#FF453A;padding:14px;font-size:11px;white-space:pre-wrap;max-height:50vh;overflow:auto";
+  d.textContent = "页面脚本出错：\n" + (e.message || e.error) + "\n" + (e.filename || "") + ":" + (e.lineno || "");
+  document.body.appendChild(d);
+}, true);
+</script>
 </head>
 <body>
 
@@ -119,7 +127,7 @@ let TOKEN = localStorage.getItem("gh_token") || "";
 let ADMIN = localStorage.getItem("gh_admin_token") || "";
 tokenInput.value = TOKEN;
 const adminInput = $("adminToken");
-adminInput.value = ADMIN;
+if (adminInput) adminInput.value = ADMIN;
 
 let MODE = "album";
 let GEN = 0;
@@ -442,7 +450,8 @@ document.querySelectorAll(".seg-btn").forEach((b) => {
   };
 });
 
-$("btnSaveAdmin").onclick = () => {
+const saveAdminBtn = $("btnSaveAdmin");
+if (saveAdminBtn) saveAdminBtn.onclick = () => {
   ADMIN = adminInput.value.trim();
   localStorage.setItem("gh_admin_token", ADMIN);
   alert(ADMIN ? "删除 Token 已保存" : "已清空");
