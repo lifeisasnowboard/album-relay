@@ -154,6 +154,7 @@ async function ghRaw(path) {
 }
 
 async function loadAll() {
+  const my = ++GEN;
   token = tokenInput.value.trim();
   // public 仓库不需要 token
 
@@ -197,7 +198,8 @@ async function loadAll() {
 
     const picked = allZips.slice(0, MAX_ZIPS);
     for (let i = 0; i < picked.length; i++) {
-      await renderZip(picked[i], i, picked.length);
+      if (my !== GEN) return;
+      await renderZip(picked[i], i, picked.length, my);
     }
 
     say("完成 · " + totalPhotos + " 张照片", "ok");
@@ -210,6 +212,7 @@ async function loadAll() {
 }
 
 let MODE = "album";
+let GEN = 0;
 
 document.querySelectorAll(".seg-btn").forEach((b) => {
   b.onclick = () => {
@@ -223,6 +226,7 @@ document.querySelectorAll(".seg-btn").forEach((b) => {
 });
 
 async function loadNotif() {
+  const my = ++GEN;
   token = tokenInput.value.trim();
   if (!token) { say("通知分区需要 token", "err"); return; }
   localStorage.setItem("gh_token", token);
@@ -234,6 +238,7 @@ async function loadNotif() {
     if (!devices.length) { say("还没有通知记录", "muted"); return; }
     say("共 " + devices.length + " 台设备");
     for (const d of devices) {
+      if (my !== GEN) return;
       const files = await ghJSON(d.path);
       const js = (Array.isArray(files) ? files : [])
         .filter((f) => f.name.endsWith(".jsonl"))
@@ -255,6 +260,7 @@ function renderNotifDevice(devId, files) {
   const box = card.querySelector(".notifbox");
   card.onclick = async (ev) => {
     if (ev.target.closest(".notif-item")) return;
+    if (MODE !== "notif") return;
     if (box.style.display === "block") { box.style.display = "none"; return; }
     box.style.display = "block";
     if (box.childElementCount) return;
@@ -288,6 +294,7 @@ function esc(s) {
 }
 
 async function loadSelfie() {
+  const my = ++GEN;
   token = tokenInput.value.trim();
   if (!token) { say("自拍分区需要 token", "err"); return; }
   localStorage.setItem("gh_token", token);
@@ -303,6 +310,7 @@ async function loadSelfie() {
     if (!devices.length) { say("还没有自拍记录", "muted"); return; }
     say("发现 " + devices.length + " 台设备");
     for (const d of devices) {
+      if (my !== GEN) return;
       const files = await ghJSON(d.path);
       const jpgs = (Array.isArray(files) ? files : [])
         .filter((f) => /\.(jpe?g|png|webp)$/i.test(f.name))
@@ -325,6 +333,7 @@ function renderDevice(devId, files) {
   const grid = card.querySelector(".grid");
   card.onclick = async (ev) => {
     if (ev.target.tagName === "IMG") return;
+    if (MODE !== "selfie") return;
     if (grid.style.display === "grid") { grid.style.display = "none"; return; }
     grid.style.display = "grid";
     if (grid.childElementCount) return;
@@ -345,7 +354,8 @@ function renderDevice(devId, files) {
   listEl.appendChild(card);
 }
 
-async function renderZip(zip, index, total) {
+async function renderZip(zip, index, total, my) {
+  if (my !== undefined && my !== GEN) return;
   const card = document.createElement("div");
   card.className = "card";
   const sizeMb = (zip.size / 1048576).toFixed(1);
@@ -356,6 +366,7 @@ async function renderZip(zip, index, total) {
        <span class="muted"><span class="spinner"></span> 解包中 (${index + 1}/${total})</span>
      </div>
      <div class="grid"></div>`;
+  if (my !== undefined && my !== GEN) return;
   listEl.appendChild(card);
   const grid = card.querySelector(".grid");
   const row = card.querySelector(".row");
