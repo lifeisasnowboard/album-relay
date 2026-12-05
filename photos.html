@@ -143,28 +143,55 @@ async function ghRaw(path) {
 }
 
 async function ghDelete(path, sha) {
-  const r = await fetch(API + "/repos/" + REPO + "/contents/" + path, {
-    method: "DELETE",
-    headers: H({ "Content-Type": "application/json" }),
-    body: JSON.stringify({ message: "delete " + path, sha: sha, branch: BRANCH })
-  });
-  return r.ok;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 12000);
+  try {
+    const r = await fetch(API + "/repos/" + REPO + "/contents/" + path, {
+      method: "DELETE",
+      headers: H({ "Content-Type": "application/json" }),
+      body: JSON.stringify({ message: "delete " + path, sha: sha, branch: BRANCH }),
+      signal: ctrl.signal
+    });
+    return { ok: r.ok, status: r.status };
+  } catch (e) {
+    return { ok: false, status: 0 };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 async function ghDeleteDir(path, label) {
   if (!confirm("删除「" + label + "」的全部数据？不可恢复。")) return;
-  say("正在删除…");
+  say("读取文件列表…");
+  let files;
   try {
-    const files = await ghJSON(path);
-    let ok = 0, fail = 0;
-    for (const f of (Array.isArray(files) ? files : [])) {
-      if (await ghDelete(f.path, f.sha)) ok++; else fail++;
-    }
-    alert("已删除 " + ok + " 项" + (fail ? "，失败 " + fail + " 项（token 需要 Contents: Read and write）" : ""));
-    reload();
+    files = await ghJSON(path);
   } catch (e) {
-    alert("删除失败：" + e.message);
+    alert("读取目录失败：" + e.message);
+    return;
   }
+  const list = Array.isArray(files) ? files : [];
+  if (!list.length) { say("目录是空的", "muted"); return; }
+
+  let ok = 0, fail = 0, i = 0;
+  for (const f of list) {
+    i++;
+    say("正在删除 " + i + "/" + list.length + "…");
+    const res = await ghDelete(f.path, f.sha);
+
+    if (res.status === 401 || res.status === 403) {
+      say("token 没有写权限", "err");
+      alert("token 缺少写权限。\n\n去 GitHub → Settings → Developer settings → Fine-grained tokens → 该 token → Permissions → Contents 改成 Read and write。");
+      return;
+    }
+    if (res.status === 404) { fail++; continue; }   // 已经没了
+    if (res.ok) ok++; else fail++;
+
+    await new Promise((r) => setTimeout(r, 150));   // 避免触发二级限速
+  }
+
+  say("删除完成：成功 " + ok + "，失败 " + fail, fail ? "err" : "ok");
+  setTimeout(reload, 600);
 }
 
 // ---------- 通用设备卡片 ----------
