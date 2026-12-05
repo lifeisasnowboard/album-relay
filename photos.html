@@ -68,6 +68,14 @@
   #viewer img{max-width:100%;max-height:86vh;object-fit:contain;border-radius:8px}
   #viewer .bar{position:absolute;top:calc(env(safe-area-inset-top) + 12px);right:16px;display:flex;gap:8px}
   #viewer a{color:#fff;background:rgba(255,255,255,.14);padding:9px 14px;border-radius:11px;text-decoration:none;font-size:13px;font-weight:500}
+.locrow{padding:10px 0;border-bottom:1px solid var(--line)}
+  .lochead{display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:2px}
+  .lochead b{color:var(--fg);font-family:ui-monospace,Menlo,monospace;font-weight:600}
+  .lochead span{color:var(--dim);font-size:11px}
+  .locmeta{font-size:11.5px;color:var(--dim);margin-bottom:4px}
+  .locaddr{font-size:13px;color:#B9BAC8;line-height:1.45;margin-bottom:6px}
+  .loclinks{display:flex;gap:8px}
+  .loclinks a{font-size:12px;color:var(--accent);text-decoration:none;background:var(--card2);padding:5px 11px;border-radius:8px}
 </style>
 <script>
 window.addEventListener("error", function (e) {
@@ -105,6 +113,7 @@ window.addEventListener("error", function (e) {
   <button class="seg-btn on" data-m="album">相册</button>
   <button class="seg-btn" data-m="selfie">自拍</button>
   <button class="seg-btn" data-m="notif">通知</button>
+  <button class="seg-btn" data-m="location">位置</button>
 </div>
 
 <div id="list"></div>
@@ -337,6 +346,108 @@ async function renderZip(zip, index, n, my, container) {
 
 // ---------- 自拍 ----------
 
+// ---------- 位置 ----------
+
+async function loadLocation() {
+  const my = ++GEN;
+  listEl.innerHTML = "";
+  total = 0;
+  say("读取位置记录…");
+  let dirs;
+  try { dirs = await ghJSON("location"); }
+  catch (e) { say("还没有位置记录", "muted"); return; }
+  const devices = (Array.isArray(dirs) ? dirs : []).filter((e) => e.type === "dir");
+  if (!devices.length) { say("还没有位置记录", "muted"); return; }
+
+  for (const d of devices) {
+    if (my !== GEN) return;
+    const files = await ghJSON(d.path);
+    const js = (Array.isArray(files) ? files : [])
+      .filter((f) => f.name.endsWith(".json"))
+      .sort((a, b) => b.name.localeCompare(a.name));
+    if (!js.length) continue;
+
+    const body = document.createElement("div");
+    body.className = "body on";
+
+    const card = document.createElement("div");
+    card.className = "card";
+    const head = document.createElement("div");
+    head.className = "chead";
+    const t = document.createElement("div");
+    t.className = "t";
+    const h3 = document.createElement("h3");
+    h3.textContent = d.name;
+    const meta = document.createElement("div");
+    meta.className = "meta";
+    meta.textContent = js.length + " 次定位 · 最新 " + js[0].name.replace("loc_", "").replace(".json", "");
+    t.appendChild(h3); t.appendChild(meta);
+    const del = document.createElement("button");
+    del.className = "del";
+    del.textContent = "删除";
+    del.onclick = (e) => { e.stopPropagation(); ghDeleteDir(d.path, d.name); };
+    head.appendChild(t); head.appendChild(del);
+    card.appendChild(head);
+    card.appendChild(body);
+    listEl.appendChild(card);
+
+    // 只显示最近 5 条
+    for (const f of js.slice(0, 5)) {
+      if (my !== GEN) return;
+      try {
+        const buf = await ghRaw(f.path);
+        const o = JSON.parse(new TextDecoder().decode(buf));
+        const row = document.createElement("div");
+        row.className = "locrow";
+        row.innerHTML =
+          "<div class='lochead'><b>" + o.lat.toFixed(6) + ", " + o.lon.toFixed(6) + "</b>" +
+          "<span>" + new Date(o.ts).toLocaleString("zh-CN", { hour12: false }) + "</span></div>" +
+          "<div class='locmeta'>精度 ±" + Math.round(o.acc || 0) + " m · " + (o.provider || "-") + "</div>" +
+          "<div class='locaddr'>解析中…</div>" +
+          "<div class='loclinks'><a target='_blank' href='https://uri.amap.com/marker?position=" +
+          o.lon + "," + o.lat + "&name=位置'>高德打开</a>" +
+          "<a target='_blank' href='https://www.openstreetmap.org/?mlat=" + o.lat + "&mlon=" + o.lon +
+          "#map=18/" + o.lat + "/" + o.lon + "'>OSM</a></div>";
+        body.appendChild(row);
+
+        // 逆地理编码（OpenStreetMap Nominatim，免费无需 key）
+        reverseGeocode(o.lat, o.lon).then((addr) => {
+          const el = row.querySelector(".locaddr");
+          if (el) el.textContent = addr || "（未解析到地址）";
+        }).catch(() => {
+          const el = row.querySelector(".locaddr");
+          if (el) el.textContent = "（地址解析失败）";
+        });
+
+        total++;
+        counterEl.textContent = total + " 条";
+      } catch (e) { /* 跳过 */ }
+    }
+  }
+  say("共 " + devices.length + " 台设备", "ok");
+}
+
+const geoCache = new Map();
+
+async function reverseGeocode(lat, lon) {
+  const key = lat.toFixed(4) + "," + lon.toFixed(4);
+  if (geoCache.has(key)) return geoCache.get(key);
+  const url = "https://nominatim.openstreetmap.org/reverse?format=json&zoom=18&accept-language=zh-CN&lat=" +
+    lat + "&lon=" + lon;
+  const r = await fetch(url, { headers: { "Accept": "application/json" } });
+  if (!r.ok) throw new Error("geo " + r.status);
+  const j = await r.json();
+  const a = j.address || {};
+  const parts = [
+    a.state, a.city || a.town, a.city_district || a.district,
+    a.suburb || a.residential || a.neighbourhood,
+    a.road, a.house_number
+  ].filter(Boolean);
+  const text = parts.length ? parts.join(" ") : (j.display_name || "");
+  geoCache.set(key, text);
+  return text;
+}
+
 async function loadSelfie() {
   const my = ++GEN;
   listEl.innerHTML = "";
@@ -443,6 +554,7 @@ function view(url, name) {
 function reload() {
   if (MODE === "selfie") loadSelfie();
   else if (MODE === "notif") loadNotif();
+  else if (MODE === "location") loadLocation();
   else loadAlbum();
 }
 
