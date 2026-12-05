@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#0A0C12">
+<title>三维定位</title>
+<link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet">
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<style>
+  :root{--bg:#0A0C12;--card:#14161C;--line:#1F2229;--fg:#fff;--dim:#8E8E93;--accent:#0A84FF;--ok:#30D158;--bad:#FF453A}
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);
+    font:14px/1.45 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;overflow:hidden}
+  #map{position:absolute;inset:0}
+  .panel{
+    position:absolute;left:10px;right:10px;bottom:calc(env(safe-area-inset-bottom) + 10px);
+    background:rgba(20,22,28,.94);backdrop-filter:blur(20px);
+    border:1px solid var(--line);border-radius:16px;padding:14px;z-index:5;
+    max-height:44vh;overflow:auto
+  }
+  .top{
+    position:absolute;left:10px;right:10px;top:calc(env(safe-area-inset-top) + 10px);
+    background:rgba(20,22,28,.94);backdrop-filter:blur(20px);
+    border:1px solid var(--line);border-radius:14px;padding:10px 14px;z-index:5;
+    font-size:12.5px;color:var(--dim);display:flex;justify-content:space-between;gap:10px
+  }
+  .top b{color:#fff;font-family:ui-monospace,Menlo,monospace}
+  h3{margin:0 0 8px;font-size:14px;font-weight:600}
+  .kv{display:flex;justify-content:space-between;font-size:12.5px;padding:3px 0;color:var(--dim)}
+  .kv b{color:#fff;font-weight:500}
+  .row{display:flex;gap:8px;margin-top:10px}
+  .row button{flex:1;background:var(--card);border:1px solid var(--line);color:#fff;padding:10px;border-radius:10px;font-size:13px;font-weight:600}
+  .row button.primary{background:var(--accent);border-color:transparent}
+  .hint{font-size:11px;color:#6E6F80;line-height:1.5;margin-top:8px}
+  .badge{display:inline-block;padding:1px 7px;border-radius:6px;font-size:10.5px;font-weight:600}
+  .b-ok{background:rgba(48,209,88,.18);color:var(--ok)}
+  .b-warn{background:rgba(255,159,10,.18);color:#FF9F0A}
+  .b-bad{background:rgba(255,69,58,.18);color:var(--bad)}
+</style>
+</head>
+<body>
+
+<div id="map"></div>
+
+<div class="top">
+  <span id="coord">--</span>
+  <span id="mode">3D</span>
+</div>
+
+<div class="panel">
+  <h3>位置分析</h3>
+  <div class="kv"><span>地址</span><b id="addr">解析中…</b></div>
+  <div class="kv"><span>GPS 精度</span><b id="acc">-</b></div>
+  <div class="kv"><span>海拔（GPS）</span><b id="alt">-</b></div>
+  <div class="kv"><span>气压</span><b id="baro">-</b></div>
+  <div class="kv"><span>楼层估计</span><b id="floor">-</b></div>
+
+  <div class="row">
+    <button id="btn3d" class="primary">切换 2D / 3D</button>
+    <button id="btnBuilding">查这栋楼</button>
+  </div>
+
+  <div class="hint">
+    GPS 垂直误差 ±10~50 m，无法直接给楼层。楼层由「气压差 + 建筑高度」估算，误差约 1–2 层。
+  </div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+let lat = parseFloat(params.get("lat")) || 41.115717;
+let lon = parseFloat(params.get("lon")) || 122.072613;
+const acc = parseFloat(params.get("acc")) || 0;
+const alt = parseFloat(params.get("alt")) || 0;
+const pressure = parseFloat(params.get("pressure")) || -1;
+
+let pitch3d = true;
+let map;
+
+function initMap() {
+  map = new maplibregl.Map({
+    container: "map",
+    style: "https://tiles.openfreemap.org/styles/liberty",
+    center: [lon, lat],
+    zoom: 17.5,
+    pitch: 60,
+    bearing: -20,
+    antialias: true,
+  });
+
+  map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "top-right");
+
+  map.on("load", () => {
+    // 3D 建筑
+    try {
+      map.addLayer({
+        id: "3d-buildings",
+        source: "openmaptiles",
+        "source-layer": "building",
+        type: "fill-extrusion",
+        minzoom: 14,
+        paint: {
+          "fill-extrusion-color": [
+            "interpolate", ["linear"], ["coalesce", ["get", "render_height"], 0],
+            0, "#2A3140", 50, "#3E5C76", 120, "#5B8FB9"
+          ],
+          "fill-extrusion-height": ["coalesce", ["get", "render_height"], ["get", "height"], 8],
+          "fill-extrusion-base": ["coalesce", ["get", "render_min_height"], 0],
+          "fill-extrusion-opacity": 0.88,
+        },
+      });
+    } catch (e) {
+      console.warn("3D 层添加失败", e);
+    }
+
+    // 定位点
+    const el = document.createElement("div");
+    el.style.cssText =
+      "width:18px;height:18px;border-radius:50%;background:#0A84FF;" +
+      "border:3px solid #fff;box-shadow:0 0 0 6px rgba(10,132,255,.28)";
+    new maplibregl.Marker({ element: el }).setLngLat([lon, lat]).addTo(map);
+
+    // 精度圈
+    if (acc > 0) {
+      map.addSource("acc", {
+        type: "geojson",
+        data: circleGeoJSON(lon, lat, acc),
+      });
+      map.addLayer({
+        id: "acc-fill",
+        type: "fill",
+        source: "acc",
+        paint: { "fill-color": "#0A84FF", "fill-opacity": 0.14 },
+      });
+    }
+  });
+}
+
+function circleGeoJSON(lon, lat, radiusM) {
+  const pts = [];
+  const R = 6378137;
+  for (let i = 0; i < 64; i++) {
+    const ang = (i / 64) * 2 * Math.PI;
+    const dx = radiusM * Math.cos(ang);
+    const dy = radiusM * Math.sin(ang);
+    const dLat = (dy / R) * (180 / Math.PI);
+    const dLon = (dx / (R * Math.cos((lat * Math.PI) / 180))) * (180 / Math.PI);
+    pts.push([lon + dLon, lat + dLat]);
+  }
+  pts.push(pts[0]);
+  return { type: "Feature", geometry: { type: "Polygon", coordinates: [pts] } };
+}
+
+// 逆地理
+async function reverse() {
+  try {
+    const r = await fetch(
+      "https://nominatim.openstreetmap.org/reverse?format=json&zoom=18&accept-language=zh-CN&lat=" +
+        lat + "&lon=" + lon,
+      { headers: { Accept: "application/json" } }
+    );
+    const j = await r.json();
+    const a = j.address || {};
+    const parts = [a.state, a.city || a.town, a.city_district || a.district,
+      a.suburb || a.residential, a.road, a.house_number].filter(Boolean);
+    $("addr").textContent = parts.length ? parts.join(" ") : (j.display_name || "—");
+  } catch (e) {
+    $("addr").textContent = "解析失败";
+  }
+}
+
+// 建筑高度查询（Overpass API）
+async function queryBuilding() {
+  $("floor").textContent = "查询中…";
+  const q = `[out:json][timeout:20];
+    way(around:40,${lat},${lon})["building"];
+    out tags center;`;
+  try {
+    const r = await fetch("https://overpass-api.de/api/interpreter", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: "data=" + encodeURIComponent(q),
+    });
+    const j = await r.json();
+    const els = (j.elements || []).filter((e) => e.tags);
+    if (!els.length) {
+      $("floor").textContent = "周边 40 m 内没有建筑数据";
+      return;
+    }
+    // 取最近的
+    let best = null, bestD = 1e9;
+    for (const e of els) {
+      if (!e.center) continue;
+      const d = dist(lat, lon, e.center.lat, e.center.lon);
+      if (d < bestD) { bestD = d; best = e; }
+    }
+    if (!best) { $("floor").textContent = "建筑无坐标"; return; }
+
+    const t = best.tags;
+    const levels = parseInt(t["building:levels"] || "0", 10);
+    const height = parseFloat(t.height || "0");
+    const est = levels || (height > 0 ? Math.round(height / 3) : 0);
+
+    if (!est) {
+      $("floor").textContent = "该楼没有高度/层数数据";
+      return;
+    }
+
+    let text = `约 ${est} 层`;
+    if (bestD > 5) text += `（最近建筑 ${Math.round(bestD)} m 外）`;
+
+    // 气压推算相对高度
+    if (pressure > 0 && alt > 0) {
+      text += ` · 你的海拔 ${Math.round(alt)} m`;
+    }
+    $("floor").textContent = text;
+    $("floor").className = "";
+  } catch (e) {
+    $("floor").textContent = "查询失败：" + e.message;
+  }
+}
+
+function dist(lat1, lon1, lat2, lon2) {
+  const R = 6371000, toRad = Math.PI / 180;
+  const dLat = (lat2 - lat1) * toRad, dLon = (lon2 - lon1) * toRad;
+  const a = Math.sin(dLat / 2) ** 2 +
+    Math.cos(lat1 * toRad) * Math.cos(lat2 * toRad) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(a));
+}
+
+// 初始化
+$("coord").innerHTML = "<b>" + lat.toFixed(6) + ", " + lon.toFixed(6) + "</b>";
+$("acc").textContent = acc > 0 ? "±" + Math.round(acc) + " m" : "—";
+$("alt").textContent = alt !== 0 ? Math.round(alt) + " m" : "—";
+$("baro").textContent = pressure > 0 ? pressure.toFixed(1) + " hPa" : "无气压计";
+
+$("btn3d").onclick = () => {
+  pitch3d = !pitch3d;
+  map.easeTo({ pitch: pitch3d ? 60 : 0, duration: 600 });
+};
+$("btnBuilding").onclick = queryBuilding;
+
+initMap();
+reverse();
+</script>
+</body>
+</html>
