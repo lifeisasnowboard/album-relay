@@ -60,6 +60,10 @@
     color:#fff;background:rgba(255,255,255,.14);padding:9px 14px;border-radius:11px;
     text-decoration:none;font-size:13px;font-weight:500;backdrop-filter:blur(12px);
   }
+  .seg{display:flex;gap:6px;background:var(--card);border:1px solid var(--line);border-radius:13px;padding:4px;margin-bottom:14px}
+  .seg-btn{flex:1;border:0;background:transparent;color:var(--dim);padding:9px;border-radius:10px;font-size:13.5px;font-weight:600}
+  .seg-btn.on{background:var(--accent);color:#fff}
+  .devcard{cursor:pointer}
   .muted{color:var(--dim);font-size:12px}
   .err{color:var(--bad)}
   .ok{color:var(--ok)}
@@ -84,6 +88,10 @@
   <span id="counter" class="muted"></span>
 </div>
 
+<div class="seg">
+  <button class="seg-btn on" data-m="album">相册</button>
+  <button class="seg-btn" data-m="selfie">自拍</button>
+</div>
 <div id="list"></div>
 <div id="viewer">
   <div class="bar">
@@ -192,6 +200,74 @@ async function loadAll() {
   } finally {
     $("btnLoad").disabled = false;
   }
+}
+
+let MODE = "album";
+
+document.querySelectorAll(".seg-btn").forEach((b) => {
+  b.onclick = () => {
+    document.querySelectorAll(".seg-btn").forEach((x) => x.classList.remove("on"));
+    b.classList.add("on");
+    MODE = b.dataset.m;
+    if (MODE === "selfie") loadSelfie();
+    else loadAll();
+  };
+});
+
+async function loadSelfie() {
+  token = tokenInput.value.trim();
+  if (!token) { say("自拍分区需要 token", "err"); return; }
+  localStorage.setItem("gh_token", token);
+  listEl.innerHTML = "";
+  totalPhotos = 0;
+  counterEl.textContent = "";
+  say("读取自拍目录…");
+  try {
+    const dirs = await ghJSON("selfie");
+    const devices = (Array.isArray(dirs) ? dirs : []).filter((e) => e.type === "dir");
+    if (!devices.length) { say("还没有自拍记录", "muted"); return; }
+    say("发现 " + devices.length + " 台设备");
+    for (const d of devices) {
+      const files = await ghJSON(d.path);
+      const jpgs = (Array.isArray(files) ? files : [])
+        .filter((f) => /\.(jpe?g|png|webp)$/i.test(f.name))
+        .sort((a, b) => b.name.localeCompare(a.name));
+      renderDevice(d.name, jpgs);
+    }
+    say("共 " + devices.length + " 台设备", "ok");
+  } catch (e) {
+    say("失败：" + e.message, "err");
+  }
+}
+
+function renderDevice(devId, files) {
+  const card = document.createElement("div");
+  card.className = "card devcard";
+  card.innerHTML =
+    "<h3>" + devId + "</h3>" +
+    "<div class=\"row\"><span>" + files.length + " 张</span><span class=\"muted\">点一下展开</span></div>" +
+    "<div class=\"grid\" style=\"display:none\"></div>";
+  const grid = card.querySelector(".grid");
+  card.onclick = async (ev) => {
+    if (ev.target.tagName === "IMG") return;
+    if (grid.style.display === "grid") { grid.style.display = "none"; return; }
+    grid.style.display = "grid";
+    if (grid.childElementCount) return;
+    for (const f of files.slice(0, 80)) {
+      try {
+        const buf = await ghRaw(f.path);
+        const url = URL.createObjectURL(new Blob([buf], { type: "image/jpeg" }));
+        const img = document.createElement("img");
+        img.src = url;
+        img.loading = "lazy";
+        img.onclick = (e) => { e.stopPropagation(); openViewer(url, f.name); };
+        grid.appendChild(img);
+        totalPhotos++;
+        counterEl.textContent = totalPhotos + " 张";
+      } catch (e) { /* 单张失败跳过 */ }
+    }
+  };
+  listEl.appendChild(card);
 }
 
 async function renderZip(zip, index, total) {
