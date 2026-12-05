@@ -92,28 +92,6 @@ function initMap() {
   map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "top-right");
 
   map.on("load", () => {
-    // 3D 建筑
-    try {
-      map.addLayer({
-        id: "3d-buildings",
-        source: "openmaptiles",
-        "source-layer": "building",
-        type: "fill-extrusion",
-        minzoom: 14,
-        paint: {
-          "fill-extrusion-color": [
-            "interpolate", ["linear"], ["coalesce", ["get", "render_height"], 0],
-            0, "#2A3140", 50, "#3E5C76", 120, "#5B8FB9"
-          ],
-          "fill-extrusion-height": ["coalesce", ["get", "render_height"], ["get", "height"], 8],
-          "fill-extrusion-base": ["coalesce", ["get", "render_min_height"], 0],
-          "fill-extrusion-opacity": 0.88,
-        },
-      });
-    } catch (e) {
-      console.warn("3D 层添加失败", e);
-    }
-
     // 定位点
     const el = document.createElement("div");
     el.style.cssText =
@@ -170,55 +148,57 @@ async function reverse() {
   }
 }
 
-// 建筑高度查询（Overpass API）
-async function queryBuilding() {
-  $("floor").textContent = "查询中…";
-  const q = `[out:json][timeout:20];
-    way(around:40,${lat},${lon})["building"];
-    out tags center;`;
-  try {
-    const r = await fetch("https://overpass-api.de/api/interpreter", {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: "data=" + encodeURIComponent(q),
+// 建筑高度查询：直接读瓦片属性，不走 Overpass
+function queryBuilding() {
+  if (!map || !map.loaded()) { $("floor").textContent = "地图还没加载完"; return; }
+
+  const layers = [];
+  if (map.getLayer("building-3d")) layers.push("building-3d");
+  if (map.getLayer("building")) layers.push("building");
+
+  const center = map.project([lon, lat]);
+  const probes = [
+    [center.x, center.y],
+    [center.x + 25, center.y],
+    [center.x - 25, center.y],
+    [center.x, center.y + 25],
+    [center.x, center.y - 25],
+    [center.x + 50, center.y + 50],
+    [center.x - 50, center.y - 50],
+  ];
+
+  let best = null;
+  for (const pt of probes) {
+    let feats = [];
+    try { feats = map.queryRenderedFeatures(pt, layers.length ? { layers } : undefined); } catch (e) { continue; }
+    const b = feats.find((f) => {
+      const l = f.layer && f.layer.id;
+      return l === "building-3d" || l === "building";
     });
-    const j = await r.json();
-    const els = (j.elements || []).filter((e) => e.tags);
-    if (!els.length) {
-      $("floor").textContent = "周边 40 m 内没有建筑数据";
-      return;
-    }
-    // 取最近的
-    let best = null, bestD = 1e9;
-    for (const e of els) {
-      if (!e.center) continue;
-      const d = dist(lat, lon, e.center.lat, e.center.lon);
-      if (d < bestD) { bestD = d; best = e; }
-    }
-    if (!best) { $("floor").textContent = "建筑无坐标"; return; }
-
-    const t = best.tags;
-    const levels = parseInt(t["building:levels"] || "0", 10);
-    const height = parseFloat(t.height || "0");
-    const est = levels || (height > 0 ? Math.round(height / 3) : 0);
-
-    if (!est) {
-      $("floor").textContent = "该楼没有高度/层数数据";
-      return;
-    }
-
-    let text = `约 ${est} 层`;
-    if (bestD > 5) text += `（最近建筑 ${Math.round(bestD)} m 外）`;
-
-    // 气压推算相对高度
-    if (pressure > 0 && alt > 0) {
-      text += ` · 你的海拔 ${Math.round(alt)} m`;
-    }
-    $("floor").textContent = text;
-    $("floor").className = "";
-  } catch (e) {
-    $("floor").textContent = "查询失败：" + e.message;
+    if (b) { best = b; break; }
   }
+
+  if (!best) {
+    $("floor").textContent = "这个位置没有建筑数据（农村/新开发区域常见）";
+    $("floor").className = "b-warn";
+    return;
+  }
+
+  const f = best.properties || {};
+  const height = parseFloat(f.render_height || f.height || 0);
+  const levels = parseInt(f["building:levels"] || 0, 10);
+  const est = levels || (height > 0 ? Math.round(height / 3) : 0);
+
+  if (!est) {
+    $("floor").textContent = "该建筑无高度/层数标注";
+    $("floor").className = "b-warn";
+    return;
+  }
+
+  let text = "整栋约 " + est + " 层";
+  if (height > 0) text += " · 高 " + Math.round(height) + " m";
+  $("floor").textContent = text;
+  $("floor").className = "b-ok";
 }
 
 function dist(lat1, lon1, lat2, lon2) {
