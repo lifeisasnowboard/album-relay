@@ -294,7 +294,7 @@ async function loadAlbum() {
       .filter((f) => f.name.endsWith(".zip"))
       .sort((a, b) => b.name.localeCompare(a.name));
     const mb = (zips.reduce((s, f) => s + (f.size || 0), 0) / 1048576).toFixed(1);
-    const card = makeCard(d.name, zips.length + " 卷 · " + mb + " MB", (body) => {
+    const card = makeCard(prettyDevice(d.name), zips.length + " 卷 · " + mb + " MB", (body) => {
       zips.forEach((z, i) => renderZip(z, i, zips.length, my, body));
     }, () => ghDeleteDir(d.path, d.name, card));
     listEl.appendChild(card);
@@ -379,7 +379,7 @@ async function loadLocation() {
     const t = document.createElement("div");
     t.className = "t";
     const h3 = document.createElement("h3");
-    h3.textContent = d.name;
+    h3.textContent = prettyDevice(d.name);
     const meta = document.createElement("div");
     meta.className = "meta";
     meta.textContent = js.length + " 次定位 · 最新 " + js[0].name.replace("loc_", "").replace(".json", "");
@@ -467,7 +467,7 @@ async function loadSelfie() {
     const pics = (Array.isArray(files) ? files : [])
       .filter((f) => /\.(jpe?g|png|webp)$/i.test(f.name))
       .sort((a, b) => b.name.localeCompare(a.name));
-    const card = makeCard(d.name, "前置摄像头 · " + pics.length + " 张", async (body) => {
+    const card = makeCard(prettyDevice(d.name), "前置摄像头 · " + pics.length + " 张", async (body) => {
       const grid = document.createElement("div");
       grid.className = "grid";
       body.appendChild(grid);
@@ -510,7 +510,7 @@ async function loadNotif() {
       .filter((f) => f.name.endsWith(".jsonl"))
       .sort((a, b) => b.name.localeCompare(a.name));
 
-    const card = makeCard(d.name, js.length + " 个批次", async (body) => {
+    const card = makeCard(prettyDevice(d.name), js.length + " 个批次", async (body) => {
       const box = document.createElement("div");
       box.className = "notifbox";
       body.appendChild(box);
@@ -549,6 +549,19 @@ function view(url, name) {
   $("dlLink").href = url;
   $("dlLink").download = name;
   $("viewer").classList.add("on");
+}
+
+// 设备名美化：Xiaomi_MI_8_a1b2c3d4 → Xiaomi MI 8 · a1b2c3d4
+function prettyDevice(name) {
+  if (!name) return "未知设备";
+  const parts = String(name).split("_");
+  if (parts.length < 2) {
+    // 旧数据（纯 ID）
+    return "设备 " + name.slice(0, 8);
+  }
+  const shortId = parts[parts.length - 1];
+  const model = parts.slice(0, -1).join(" ");
+  return model + " · " + shortId;
 }
 
 // ---------- 分区切换 ----------
