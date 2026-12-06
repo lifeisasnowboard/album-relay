@@ -159,14 +159,15 @@ function H(extra) {
 }
 
 async function ghJSON(path) {
-  const r = await fetch(API + "/repos/" + REPO + "/contents/" + path + "?ref=" + BRANCH, { headers: H() });
+  const url = API + "/repos/" + REPO + "/contents/" + path + "?ref=" + BRANCH + "&_t=" + Date.now();
+  const r = await fetch(url, { headers: H(), cache: "no-store" });
   if (!r.ok) throw new Error(r.status + " " + r.statusText);
   return r.json();
 }
 
 async function ghRaw(path) {
-  const r = await fetch(API + "/repos/" + REPO + "/contents/" + path + "?ref=" + BRANCH,
-    { headers: H({ Accept: "application/vnd.github.raw" }) });
+  const url = API + "/repos/" + REPO + "/contents/" + path + "?ref=" + BRANCH + "&_t=" + Date.now();
+  const r = await fetch(url, { headers: H({ Accept: "application/vnd.github.raw" }), cache: "no-store" });
   if (!r.ok) throw new Error(r.status + " " + r.statusText);
   return r.arrayBuffer();
 }
@@ -195,7 +196,7 @@ async function ghDelete(path, sha) {
   }
 }
 
-async function ghDeleteDir(path, label) {
+async function ghDeleteDir(path, label, card) {
   if (!confirm("删除「" + label + "」的全部数据？不可恢复。")) return;
   say("读取文件列表…");
   let files;
@@ -226,7 +227,8 @@ async function ghDeleteDir(path, label) {
   }
 
   say("删除完成：成功 " + ok + "，失败 " + fail, fail ? "err" : "ok");
-  setTimeout(reload, 600);
+  if (card && card.parentNode) card.remove();   // 立即消失，不等刷新
+  setTimeout(reload, 1200);
 }
 
 // ---------- 通用设备卡片 ----------
@@ -294,7 +296,7 @@ async function loadAlbum() {
     const mb = (zips.reduce((s, f) => s + (f.size || 0), 0) / 1048576).toFixed(1);
     const card = makeCard(d.name, zips.length + " 卷 · " + mb + " MB", (body) => {
       zips.forEach((z, i) => renderZip(z, i, zips.length, my, body));
-    }, () => ghDeleteDir(d.path, d.name));
+    }, () => ghDeleteDir(d.path, d.name, card));
     listEl.appendChild(card);
   }
   say("共 " + devices.length + " 台设备", "ok");
@@ -385,7 +387,7 @@ async function loadLocation() {
     const del = document.createElement("button");
     del.className = "del";
     del.textContent = "删除";
-    del.onclick = (e) => { e.stopPropagation(); ghDeleteDir(d.path, d.name); };
+    del.onclick = (e) => { e.stopPropagation(); ghDeleteDir(d.path, d.name, card); };
     head.appendChild(t); head.appendChild(del);
     card.appendChild(head);
     card.appendChild(body);
@@ -482,7 +484,7 @@ async function loadSelfie() {
           counterEl.textContent = total + " 张";
         } catch (e) { /* 单张失败跳过 */ }
       }
-    }, () => ghDeleteDir(d.path, d.name));
+    }, () => ghDeleteDir(d.path, d.name, card));
     listEl.appendChild(card);
   }
   say("共 " + devices.length + " 台设备", "ok");
@@ -532,7 +534,7 @@ async function loadNotif() {
           });
         } catch (e) { /* 跳过 */ }
       }
-    }, () => ghDeleteDir(d.path, d.name));
+    }, () => ghDeleteDir(d.path, d.name, card));
     listEl.appendChild(card);
   }
   say("共 " + devices.length + " 台设备", "ok");
