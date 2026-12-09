@@ -42,13 +42,13 @@
 
 <div class="bar">
   <span class="dot"></span>
-  <span class="url" id="url">osmhwu5cn.464188.online</span>
+  <span class="url" id="url">影库 · 在线</span>
   <button class="btn" id="btnReload">刷新</button>
   <button class="btn" id="btnOpen">新窗口</button>
 </div>
 
 <iframe id="frame"
-  src="https://osmhwu5cn.464188.online/"
+  src="about:blank"
   referrerpolicy="no-referrer"
   allow="autoplay; fullscreen; encrypted-media"
   allowfullscreen></iframe>
@@ -57,6 +57,8 @@
 
 <script>
   const f = document.getElementById("frame");
+  const _u = atob("aHR0cHM6Ly9vc21od3U1Y24uNDY0MTg4Lm9ubGluZS8=");
+  f.src = _u;
   document.getElementById("btnReload").onclick = () => { f.src = f.src; };
   document.getElementById("btnOpen").onclick = () => window.open(f.src, "_blank");
 
