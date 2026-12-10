@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#0A0C12">
+<title>影库</title>
+<style>
+  :root{
+    --bg:#0A0C12; --card:#14161C; --card2:#1B1E26; --line:#20232B;
+    --fg:#F2F3F7; --dim:#8E8F9E; --accent:#FF375F; --ok:#30D158; --warn:#FF9F0A;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;background:var(--bg);color:var(--fg);
+    font:15px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
+  body{padding:calc(env(safe-area-inset-top) + 18px) 16px calc(env(safe-area-inset-bottom) + 28px)}
+  h1{font-size:22px;margin:0 0 4px;letter-spacing:-.4px}
+  .sub{color:var(--dim);font-size:12.5px;margin-bottom:16px}
+
+  .bridge{background:var(--card);border:1px solid var(--line);border-radius:14px;
+    padding:12px 14px;margin-bottom:16px}
+  .bridge b{font-size:12.5px;color:var(--dim);font-weight:500;display:block;margin-bottom:7px}
+  .bridge input{width:100%;background:#0E1015;border:1px solid var(--line);border-radius:9px;
+    color:var(--fg);font-size:13px;padding:9px 11px;outline:none;
+    font-family:ui-monospace,Menlo,monospace}
+  .bridge input::placeholder{color:#4A4C5A}
+  .bridge .row{display:flex;gap:8px;margin-top:8px}
+  .bridge button{flex:1;background:var(--accent);border:0;color:#fff;font-size:13px;
+    font-weight:600;padding:9px;border-radius:9px}
+  .bridge button.ghost{background:var(--card2);color:var(--fg)}
+  .state{margin-top:8px;font-size:11.5px;color:var(--dim)}
+  .state.ok{color:var(--ok)}
+  .state.warn{color:var(--warn)}
+
+  .grid{display:grid;gap:10px}
+  a.site{display:flex;align-items:center;gap:12px;background:var(--card);
+    border:1px solid var(--line);border-radius:14px;padding:14px 16px;
+    text-decoration:none;color:var(--fg)}
+  a.site:active{background:var(--card2)}
+  .dot{width:36px;height:36px;border-radius:11px;flex:none;
+    background:linear-gradient(135deg,#FF375F,#7B2CBF);
+    display:flex;align-items:center;justify-content:center;
+    font-size:12.5px;font-weight:700;letter-spacing:.3px}
+  .t{flex:1;min-width:0}
+  .t b{display:block;font-size:14.5px;font-weight:600}
+  .t span{display:block;font-size:11.5px;color:var(--dim);margin-top:1px;
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .arrow{color:#4A4C5A;font-size:17px;flex:none}
+
+  .tip{margin-top:18px;font-size:11.5px;color:#5F6070;line-height:1.6}
+</style>
+</head>
+<body>
+
+<h1>影库</h1>
+<div class="sub">无需 VPN · 通过自建网桥访问</div>
+
+<div class="bridge">
+  <b>网桥地址（部署一次，永久使用）</b>
+  <input id="bridge" placeholder="https://your-proxy.workers.dev" autocomplete="off" spellcheck="false">
+  <div class="row">
+    <button id="btnSave">保存</button>
+    <button id="btnTest" class="ghost">测试</button>
+  </div>
+  <div class="state" id="state">未配置网桥，点击站点会尝试直连（可能打不开）</div>
+</div>
+
+<div class="grid" id="list"></div>
+
+<div class="tip">
+  网桥是一个反向代理：你的请求先到网桥，再由网桥去取原站内容。<br>
+  配置在浏览器本地，不会上传。
+</div>
+
+<script>
+const SITES = [
+  { name: "Pornhub",  host: "pornhub.com",  tag: "综合 · 最大片库" },
+  { name: "XVideos",  host: "xvideos.com",  tag: "综合 · 免费量大" },
+  { name: "XNXX",     host: "xnxx.com",     tag: "综合 · 高清多" },
+  { name: "xHamster", host: "xhamster.com", tag: "综合 · 分类细" },
+  { name: "SpankBang",host: "spankbang.com",tag: "高清 · 全片" },
+  { name: "Eporner",  host: "eporner.com",  tag: "高清 · 无广告" },
+  { name: "MissAV",   host: "missav.com",   tag: "日本 · 有码/无码" },
+  { name: "JavBus",   host: "javbus.com",   tag: "日本 · 番号库" },
+  { name: "JavDB",    host: "javdb.com",    tag: "日本 · 评分" },
+  { name: "Hanime1",  host: "hanime1.me",   tag: "里番 · 动画" },
+  { name: "ThePornDude", host: "theporndude.com", tag: "导航 · 站大全" },
+];
+
+const $ = (id) => document.getElementById(id);
+const KEY = "bridge_base";
+
+let BASE = (localStorage.getItem(KEY) || "").trim().replace(/\/+$/, "");
+
+function proxyLink(host) {
+  const target = "https://" + host + "/";
+  if (!BASE) return target;
+  return BASE + "/?u=" + encodeURIComponent(target);
+}
+
+function render() {
+  const list = $("list");
+  list.innerHTML = "";
+  for (const s of SITES) {
+    const a = document.createElement("a");
+    a.className = "site";
+    a.href = proxyLink(s.host);
+    a.target = "_blank";
+    a.rel = "noopener";
+    a.innerHTML =
+      '<div class="dot">' + s.name.slice(0, 2).toUpperCase() + "</div>" +
+      '<div class="t"><b>' + s.name + "</b><span>" + s.tag + " · " + s.host + "</span></div>" +
+      '<div class="arrow">›</div>';
+    list.appendChild(a);
+  }
+}
+
+function setState(text, cls) {
+  const el = $("state");
+  el.textContent = text;
+  el.className = "state" + (cls ? " " + cls : "");
+}
+
+$("bridge").value = BASE;
+
+$("btnSave").onclick = () => {
+  BASE = $("bridge").value.trim().replace(/\/+$/, "");
+  localStorage.setItem(KEY, BASE);
+  render();
+  if (BASE) setState("已保存：" + BASE, "ok");
+  else setState("已清空，将直连（可能打不开）", "warn");
+};
+
+$("btnTest").onclick = async () => {
+  const base = $("bridge").value.trim().replace(/\/+$/, "");
+  if (!base) { setState("先填地址", "warn"); return; }
+  setState("测试中…");
+  try {
+    const r = await fetch(base + "/?u=" + encodeURIComponent("https://example.com/"), {
+      signal: AbortSignal.timeout(15000),
+    });
+    if (r.ok) setState("✓ 网桥可用（" + r.status + "）", "ok");
+    else setState("网桥返回 " + r.status + "，检查白名单", "warn");
+  } catch (e) {
+    setState("× 连不上：" + e.message, "warn");
+  }
+};
+
+render();
+if (BASE) setState("当前网桥：" + BASE, "ok");
+</script>
+</body>
+</html>
